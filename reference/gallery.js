@@ -450,7 +450,14 @@
       G.r = from.r + (to.r - from.r) * k;
       G.persp = from.persp + (to.persp - from.persp) * k;
       if (G.baseP) G.zoom = G.persp / G.baseP;
-      if (e >= 1) { G.tw = null; if (done) done(); return; }
+      if (e >= 1) {
+        G.tw = null;
+        // 归一化到 [0,2π)：聚焦时可能跨过 2π（最短弧），不归一化会让退出后立刻误触发跨圈
+        while (G.theta >= TAU) G.theta -= TAU;
+        while (G.theta < 0) G.theta += TAU;
+        if (done) done();
+        return;
+      }
       G.tw = { raf: requestAnimationFrame(step) };
     };
     if (G.reduced) step(t0 + dur); else G.tw = { raf: requestAnimationFrame(step) };
@@ -467,7 +474,8 @@
         else if (G.keys['arrowright']) G.yaw += 1.6 * dt;
         if (G.auto && G.hoverIdx < 0 && !G.dragging) G.theta += G.autoSpeed * dt;
       }
-      if (!G.tw) {
+      // 聚焦期间禁止跨圈(跨圈会 renderCircle 重建 DOM, 导致被聚焦的画框元素被移除变空)
+      if (!G.tw && !G.focusOn) {
         if (G.theta >= TAU) { G.theta -= TAU; nextCircle(1); }
         else if (G.theta < 0) { G.theta += TAU; nextCircle(-1); }
       }
@@ -580,6 +588,7 @@
       if (!s.el) continue;
       if (t <= 0.001) { s.el.style.opacity = ''; s.el.style.filter = ''; continue; }
       if (i === G.focusIdx) {
+        s.el.style.visibility = '';          // 走廊里被剔除的画框进入聚焦时要显示出来
         s.el.style.opacity = '1';
         s.el.style.filter = 'brightness(' + (1 + 0.10 * t).toFixed(3) + ')';
       } else {
@@ -759,6 +768,7 @@
     G.focusOn = false;
     G.focusIdx = -1;
     G.root.classList.remove('g-focusing');
+    setTimeout(() => { if (!G.focusOn) cullFrames(); }, 900);
     G._focusRawSlot = null;
     restoreRawSlots(-1);
     G.slots.forEach(x => { if (x && x._sharp) { x._sharp = false; setImgSharp(x, false); } });
